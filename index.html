@@ -48,6 +48,24 @@
     .options .v-input__slot { margin: 0 !important; min-height: 44px; }
     .options .v-label { font-size: 15px; color: var(--ink) !important; }
     .settings-note { color: var(--subtle); font-size: 12px; }
+    .debug-toggle { margin-top: 6px !important; margin-bottom: 0 !important; }
+    .debug-panel { margin-top: 18px; padding: 18px; }
+    .debug-panel h2 { font-size: 20px; font-weight: 700; margin-bottom: 5px; }
+    .debug-formula { color: var(--subtle); font-size: 13px; line-height: 1.5; margin-bottom: 14px; }
+    .debug-scroll { overflow: auto; max-height: 480px; border: 1px solid var(--border); border-radius: 10px; }
+    .debug-table { width: 100%; min-width: 650px; border-collapse: separate; border-spacing: 0; text-align: left; font-size: 13px; }
+    .debug-table th { position: sticky; top: 0; z-index: 1; background: #edf3ee; font-weight: 700; white-space: nowrap; }
+    .debug-table td, .debug-table th { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    .debug-table td { vertical-align: middle; }
+    .debug-table tr:last-child td { border-bottom: 0; }
+    .debug-table .number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .debug-word { display: flex; flex-direction: column; gap: 3px; min-width: 110px; }
+    .debug-hanzi { font-size: 18px; font-weight: 600; line-height: 1.2; }
+    .debug-translation { color: var(--subtle); font-size: 11px; }
+    .debug-current td { background: #e2f1e7; }
+    .debug-studied td { color: var(--subtle); }
+    .debug-score { color: var(--green); font-weight: 700; }
+    @media(max-width: 600px) { .debug-panel { margin-top: 12px; padding: 13px; } .debug-scroll { max-height: 350px; } }
     .study-card { overflow: hidden; }
     .card-top { padding: 18px 22px 0; }
     .meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--subtle); margin-bottom: 9px; }
@@ -160,6 +178,7 @@
             @change="toggleField(field.key, $event)"></v-checkbox>
         </div>
         <div class="settings-note">Uma pista é sorteada por rodada. Mantenha pelo menos uma opção marcada.</div>
+        <v-checkbox v-model="debugMode" class="debug-toggle" label="Modo debug" color="primary" hide-details></v-checkbox>
       </v-card>
 
       <v-card class="panel study-card" flat>
@@ -248,10 +267,47 @@
         </template>
       </v-card>
 
+      <v-card v-if="debugMode" class="panel debug-panel" flat>
+        <h2>Ordem da sessão</h2>
+        <div class="debug-formula">Pontuação = (1 × Não lembro) + (3 × Lembro parcialmente) + (7 × Lembro) + aleatório de 0 a 1. Menor pontuação primeiro. Valores calculados no início da sessão.</div>
+        <div class="debug-scroll" role="region" aria-label="Lista ordenada de cartões" tabindex="0">
+          <table class="debug-table">
+            <thead>
+              <tr>
+                <th scope="col" class="number">Ordem</th>
+                <th scope="col">Palavra</th>
+                <th scope="col" class="number">Não lembro</th>
+                <th scope="col" class="number">Parcial</th>
+                <th scope="col" class="number">Lembro</th>
+                <th scope="col" class="number">Base</th>
+                <th scope="col" class="number">Aleatório</th>
+                <th scope="col" class="number">Pontuação</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(card, index) in deck" :key="card.id" :class="{ 'debug-current': index === currentIndex && !complete, 'debug-studied': index < currentIndex }">
+                <td class="number">{{ index + 1 }}</td>
+                <td><div class="debug-word">
+                  <span lang="zh-Hans" class="hanzi debug-hanzi">{{ card.word.hanzi }}</span>
+                  <span lang="zh-Latn">{{ card.word.pinyin }}</span>
+                  <span class="debug-translation">{{ card.word.portuguese }}</span>
+                </div></td>
+                <td class="number">{{ card.sessionRank.forgot }}</td>
+                <td class="number">{{ card.sessionRank.partial }}</td>
+                <td class="number">{{ card.sessionRank.remember }}</td>
+                <td class="number">{{ card.sessionRank.base }}</td>
+                <td class="number" :title="String(card.sessionRank.random)">{{ card.sessionRank.random.toFixed(8) }}</td>
+                <td class="number debug-score" :title="String(card.sessionRank.score)">{{ card.sessionRank.score.toFixed(8) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </v-card>
+
       <v-dialog v-model="confirmReset" max-width="400">
         <v-card class="panel">
           <v-card-title class="dialog-title">Iniciar nova sessão?</v-card-title>
-          <v-card-text>O placar da sessão será zerado e as palavras serão embaralhadas novamente. O histórico por palavra será mantido.</v-card-text>
+          <v-card-text>O placar da sessão será zerado. A ordem das palavras será recalculada com o histórico acumulado e novos valores aleatórios.</v-card-text>
           <v-card-actions>
             <v-spacer></v-spacer>
             <v-btn text @click="confirmReset = false">Cancelar</v-btn>
@@ -570,13 +626,18 @@ function initGame(vuetify) {
   }));
   const historyStore = createHistoryStore(cards);
 
-  function shuffle(items) {
-    const copy = items.slice();
-    for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-    return copy;
+  // A pontuação e suas parcelas são registradas como uma fotografia do
+  // início da sessão. Avaliações da sessão atual não alteram esta ordem.
+  function rankCards(items, history) {
+    return items.map(card => {
+      const [forgot, partial, remember] = history[card.historyKey] || [0, 0, 0];
+      const base = forgot + 3 * partial + 7 * remember;
+      const random = Math.random();
+      return {
+        ...card,
+        sessionRank: { forgot, partial, remember, base, random, score: base + random }
+      };
+    }).sort((a, b) => a.sessionRank.score - b.sessionRank.score);
   }
 
   return new Vue({
@@ -600,6 +661,7 @@ function initGame(vuetify) {
       ],
       enabledFields: ['hanzi', 'pinyin', 'portuguese'],
       promptField: 'hanzi',
+      debugMode: false,
       confirmReset: false
     },
     computed: {
@@ -634,7 +696,11 @@ function initGame(vuetify) {
         this.promptField = choices[Math.floor(Math.random() * choices.length)];
       },
       startSession() {
-        this.deck = shuffle(cards);
+        // Consultar novamente os cookies (ou localStorage) em cada sessão.
+        const latest = historyStore.latest();
+        if (latest !== null) this.wordHistory = latest;
+        this.historyMode = historyStore.getMode();
+        this.deck = rankCards(cards, this.wordHistory);
         this.currentIndex = 0;
         this.scores = { forgot: 0, partial: 0, remember: 0 };
         this.rating = null;
