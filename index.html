@@ -48,7 +48,11 @@
     .options .v-input__slot { margin: 0 !important; min-height: 44px; }
     .options .v-label { font-size: 15px; color: var(--ink) !important; }
     .settings-note { color: var(--subtle); font-size: 12px; }
-    .debug-toggle { margin-top: 6px !important; margin-bottom: 0 !important; }
+    .header-actions { display: flex; align-items: center; flex-wrap: nowrap; gap: 10px; margin-left: auto; }
+    .header-actions .debug-toggle { flex: 0 0 auto; margin: 0 !important; padding: 0 !important; }
+    .header-actions .debug-toggle .v-input__slot { min-height: 36px; margin: 0 !important; }
+    .header-actions .debug-toggle .v-label { white-space: nowrap; font-size: 14px; color: var(--ink) !important; }
+    .header-actions .reset-button { flex-shrink: 0; }
     .debug-panel { margin-top: 18px; padding: 18px; }
     .debug-panel h2 { font-size: 20px; font-weight: 700; margin-bottom: 5px; }
     .debug-formula { color: var(--subtle); font-size: 13px; line-height: 1.5; margin-bottom: 14px; }
@@ -157,7 +161,10 @@
             <div class="subtitle">{{ pairCount }} pares · adjetivos e verbos</div>
           </div>
         </div>
-        <v-btn class="reset-button" text small @click="requestReset">Nova sessão</v-btn>
+        <div class="header-actions">
+          <v-checkbox v-model="debugMode" class="debug-toggle" label="Modo debug" color="primary" hide-details></v-checkbox>
+          <v-btn class="reset-button" text small @click="requestReset">Nova sessão</v-btn>
+        </div>
       </header>
 
       <section class="scoreboard" aria-label="Placar da sessão" aria-live="polite">
@@ -178,7 +185,6 @@
             @change="toggleField(field.key, $event)"></v-checkbox>
         </div>
         <div class="settings-note">Uma pista é sorteada por rodada. Mantenha pelo menos uma opção marcada.</div>
-        <v-checkbox v-model="debugMode" class="debug-toggle" label="Modo debug" color="primary" hide-details></v-checkbox>
       </v-card>
 
       <v-card class="panel study-card" flat>
